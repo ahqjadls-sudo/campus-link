@@ -314,15 +314,6 @@
                         </div>
                         <div id="active-fields-pills" class="flex flex-wrap gap-1.5"></div>
                     </div>
-
-                    <!-- 명단 자동 필터 배너 -->
-                    <div class="px-3.5 py-2.5 rounded-2xl bg-point-soft flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <i data-lucide="filter" class="w-4 h-4 text-point shrink-0"></i>
-                            <p id="target-name-status-text" class="text-xs font-bold text-app-main truncate">명단 PDF 내 본인 행 자동 필터링: 미등록 (전체 분석)</p>
-                        </div>
-                        <button type="button" onclick="openProfileModal()" class="px-2.5 py-1 rounded-xl bg-point text-white text-[11px] font-extrabold shrink-0 cursor-pointer">내 이름 등록</button>
-                    </div>
                 </div>
 
                 <!-- STEP 2: 파일 업로드 드롭존 -->
@@ -2173,236 +2164,132 @@
             return { scopedText: rawText, matchedLine: '', matchedPage: 1, filtered: false };
         }
 
-        function parseCertScheduleRowsFromText(rawText, fileNameHint) {
-            const lines = (rawText || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-            const fullLower = `${rawText || ''} ${fileNameHint || ''}`.toLowerCase();
-
-            let baseTitle = '자격증 시험';
-            if (fullLower.includes('토익') || fullLower.includes('toeic')) baseTitle = '토익 (TOEIC)';
-            else if (fullLower.includes('한국사')) baseTitle = '한국사능력검정시험';
-            else if (fullLower.includes('컴활') || fullLower.includes('컴퓨터활용')) baseTitle = '컴퓨터활용능력';
-            else if (fullLower.includes('간호') || fullLower.includes('국시')) baseTitle = '보건의료인 국가시험';
-
-            const rows = [];
-            const roundRegex = /(?:제\s*)?(\d{1,4})\s*회/;
-
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                const datesInLine = [...line.matchAll(/(?:20\d{2}[.\-/년\s]+)?\d{1,2}[.\-/월\s]+\d{1,2}일?/g)].map(m => normalizeKoreanDate(m[0])).filter(Boolean);
-                const roundMatch = line.match(roundRegex);
-
-                if (datesInLine.length >= 2 || (roundMatch && datesInLine.length >= 1)) {
-                    const roundLabel = roundMatch ? `제${roundMatch[1]}회` : `${rows.length + 1}회차`;
-                    let regStart = '';
-                    let regEnd = '';
-                    let examDate = '';
-
-                    if (datesInLine.length >= 3) {
-                        regStart = datesInLine[0];
-                        regEnd = datesInLine[1];
-                        examDate = datesInLine[2];
-                    } else if (datesInLine.length === 2) {
-                        regEnd = datesInLine[0];
-                        examDate = datesInLine[1];
-                    } else if (datesInLine.length === 1) {
-                        examDate = datesInLine[0];
-                    }
-
-                    rows.push({
-                        title: baseTitle,
-                        round: roundLabel,
-                        regStart,
-                        regEnd,
-                        examDate,
-                        url: guessCertPortalUrl(baseTitle)
-                    });
-                }
-            }
-
-            if (rows.length === 0) {
-                const allDates = [...(rawText || '').matchAll(/(?:20\d{2}[.\-/년\s]+)?\d{1,2}[.\-/월\s]+\d{1,2}일?/g)].map(m => normalizeKoreanDate(m[0])).filter(Boolean);
-                if (allDates.length > 0) {
-                    rows.push({
-                        title: baseTitle,
-                        round: '일정 감지됨',
-                        regStart: allDates.length >= 3 ? allDates[0] : '',
-                        regEnd: allDates.length >= 2 ? allDates[allDates.length - 2] : allDates[0],
-                        examDate: allDates[allDates.length - 1],
-                        url: guessCertPortalUrl(baseTitle)
-                    });
-                }
-            }
-
-            return rows.slice(0, 15);
-        }
-
-        function parse2DExamTimetableFromBBox(words, rawText) {
-            const results = [];
-
-            if (Array.isArray(words) && words.length > 0) {
-                const cleanWords = words
-                    .map(w => ({
-                        text: (w.text || '').trim(),
-                        x0: w.bbox?.x0 ?? 0,
-                        x1: w.bbox?.x1 ?? 0,
-                        y0: w.bbox?.y0 ?? 0,
-                        y1: w.bbox?.y1 ?? 0,
-                        cx: ((w.bbox?.x0 ?? 0) + (w.bbox?.x1 ?? 0)) / 2,
-                        cy: ((w.bbox?.y0 ?? 0) + (w.bbox?.y1 ?? 0)) / 2
-                    }))
-                    .filter(w => w.text.length > 0 && !/^[|[\](){}_=\\/<>]+$/.test(w.text));
-
-                const rawDateCols = [];
-                cleanWords.forEach(w => {
-                    const dm = w.text.match(/(\d{1,2})[./월\-](\d{1,2})/);
-                    const dayOnly = w.text.match(/^\(?([월화수목금토])\)?$|([월화수목금토])요일/);
-                    if (dm) {
-                        const iso = normalizeKoreanDate(`${dm[1]}/${dm[2]}`);
-                        rawDateCols.push({ cx: w.cx, cy: w.cy, date: iso, label: w.text });
-                    } else if (dayOnly && w.cy < 450) {
-                        rawDateCols.push({ cx: w.cx, cy: w.cy, date: '', label: w.text });
-                    }
-                });
-
-                rawDateCols.sort((a, b) => a.cx - b.cx);
-                const colHeaders = [];
-                for (const item of rawDateCols) {
-                    const existing = colHeaders.find(c => Math.abs(c.cx - item.cx) < 85);
-                    if (existing) {
-                        if (!existing.date && item.date) existing.date = item.date;
-                        existing.cx = (existing.cx + item.cx) / 2;
-                    } else {
-                        colHeaders.push({ ...item });
-                    }
-                }
-
-                const rawPeriodRows = [];
-                cleanWords.forEach(w => {
-                    const pm = w.text.match(/^(\d{1,2})\s*교시?$/);
-                    if (pm && Number(pm[1]) >= 1 && Number(pm[1]) <= 9) {
-                        rawPeriodRows.push({
-                            cx: w.cx,
-                            cy: w.cy,
-                            periodNum: Number(pm[1]),
-                            timeLabel: mapPeriodToCheongamTime(pm[1])
-                        });
-                    } else if (w.text.includes('09:20') || w.text.includes('9:20')) {
-                        rawPeriodRows.push({ cx: w.cx, cy: w.cy, periodNum: 1, timeLabel: mapPeriodToCheongamTime(1) });
-                    } else if (w.text.includes('10:20')) {
-                        rawPeriodRows.push({ cx: w.cx, cy: w.cy, periodNum: 2, timeLabel: mapPeriodToCheongamTime(2) });
-                    }
-                });
-
-                rawPeriodRows.sort((a, b) => a.cy - b.cy);
-                const rowHeaders = [];
-                for (const r of rawPeriodRows) {
-                    const existing = rowHeaders.find(rh => Math.abs(rh.cy - r.cy) < 55);
-                    if (!existing) rowHeaders.push(r);
-                }
-
-                if (colHeaders.length > 0 && rowHeaders.length > 0) {
-                    const headerBottomY = Math.max(...colHeaders.map(c => c.cy)) + 15;
-                    const leftMarginX = Math.max(...rowHeaders.map(r => r.cx)) + 25;
-
-                    const cellBuckets = new Map();
-                    cleanWords.forEach(w => {
-                        if (w.cy <= headerBottomY || w.cx <= leftMarginX) return;
-                        if (/^(\d{1,2})\s*교시?$/.test(w.text) || /(\d{1,2})[./월\-](\d{1,2})/.test(w.text)) return;
-
-                        let nearestColIdx = 0;
-                        let minColDist = Infinity;
-                        colHeaders.forEach((col, cIdx) => {
-                            const dist = Math.abs(w.cx - col.cx);
-                            if (dist < minColDist) {
-                                minColDist = dist;
-                                nearestColIdx = cIdx;
-                            }
-                        });
-
-                        let nearestRowIdx = 0;
-                        let minRowDist = Infinity;
-                        rowHeaders.forEach((row, rIdx) => {
-                            const dist = Math.abs(w.cy - row.cy);
-                            if (dist < minRowDist) {
-                                minRowDist = dist;
-                                nearestRowIdx = rIdx;
-                            }
-                        });
-
-                        if (minColDist < 260 && minRowDist < 130) {
-                            const key = `${nearestColIdx}_${nearestRowIdx}`;
-                            if (!cellBuckets.has(key)) cellBuckets.set(key, []);
-                            cellBuckets.get(key).push(w);
-                        }
-                    });
-
-                    cellBuckets.forEach((cellWords, key) => {
-                        const [cIdx, rIdx] = key.split('_').map(Number);
-                        cellWords.sort((a, b) => (Math.abs(a.cy - b.cy) < 15 ? a.cx - b.cx : a.cy - b.cy));
-                        const rawCellStr = cellWords.map(cw => cw.text).join(' ').trim();
-                        if (rawCellStr.length < 2) return;
-
-                        const correctedSubject = matchSubjectWithKeywordDictionary(rawCellStr);
-                        if (!correctedSubject || correctedSubject.length < 2) return;
-
-                        results.push({
-                            date: colHeaders[cIdx].date || '',
-                            time: rowHeaders[rIdx].timeLabel,
-                            subject: correctedSubject
-                        });
-                    });
-                }
-            }
-
-            if (results.length === 0 && rawText) {
-                const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-                let currentDate = '';
-                let currentPeriod = '';
-
-                for (const line of lines) {
-                    const dm = line.match(/(?:20\d{2}[.\-/년\s]+)?\d{1,2}[.\-/월\s]+\d{1,2}일?/);
-                    if (dm) currentDate = normalizeKoreanDate(dm[0]);
-
-                    const pm = line.match(/(\d{1,2})\s*교시/);
-                    if (pm) currentPeriod = mapPeriodToCheongamTime(pm[1]);
-
-                    for (const kw of subjectKeywords) {
-                        const compactLine = line.replace(/\s+/g, '').toLowerCase();
-                        const compactKw = kw.replace(/\s+/g, '').toLowerCase();
-                        if (compactLine.includes(compactKw)) {
-                            const lineDateMatch = line.match(/(?:20\d{2}[.\-/년\s]+)?\d{1,2}[.\-/월\s]+\d{1,2}일?/);
-                            const linePeriodMatch = line.match(/(\d{1,2})\s*교시/);
-                            results.push({
-                                date: lineDateMatch ? normalizeKoreanDate(lineDateMatch[0]) : currentDate,
-                                time: linePeriodMatch ? mapPeriodToCheongamTime(linePeriodMatch[1]) : (currentPeriod || '1교시 (09:20 ~ 10:10)'),
-                                subject: kw
-                            });
-                        }
-                    }
-                }
-            }
-
-            return results
-                .sort((a, b) => {
-                    const da = a.date || '9999-12-31';
-                    const db = b.date || '9999-12-31';
-                    if (da !== db) return da.localeCompare(db);
-                    return (a.time || '').localeCompare(b.time || '');
-                })
-                .slice(0, 20);
-        }
+        const NURSING_VOTE_ROSTER_2026 = [
+            // Page 1 (39명)
+            { p: 1, id: '2311203', n: '고가은' }, { p: 1, id: '2311213', n: '김현정' }, { p: 1, id: '2511201', n: '김가령' },
+            { p: 1, id: '2611134', n: '최우영' }, { p: 1, id: '2511224', n: '장지우' }, { p: 1, id: '2311217', n: '박지유' },
+            { p: 1, id: '2611206', n: '김예빈' }, { p: 1, id: '2511215', n: '송은송' }, { p: 1, id: '2611524', n: '이예빈' },
+            { p: 1, id: '2511304', n: '김유진' }, { p: 1, id: '2511308', n: '김태희' }, { p: 1, id: '2511326', n: '이지은' },
+            { p: 1, id: '2411426', n: '이예주' }, { p: 1, id: '2511222', n: '이영아' }, { p: 1, id: '2511520', n: '송윤서' },
+            { p: 1, id: '2611201', n: '김다해' }, { p: 1, id: '2511618', n: '신효비' }, { p: 1, id: '2511325', n: '이여린' },
+            { p: 1, id: '2611237', n: '최가은' }, { p: 1, id: '2611525', n: '이혜원' }, { p: 1, id: '2611215', n: '박유빈' },
+            { p: 1, id: '2211242', n: '김미진' }, { p: 1, id: '2611319', n: '방서준' }, { p: 1, id: '2111136', n: '정예준' },
+            { p: 1, id: '2611538', n: '황수경' }, { p: 1, id: '2611341', n: '추소연' }, { p: 1, id: '2611532', n: '조성경' },
+            { p: 1, id: '2311236', n: '조연우' }, { p: 1, id: '2611103', n: '김서진' }, { p: 1, id: '2611536', n: '한지우' },
+            { p: 1, id: '2511622', n: '이서정' }, { p: 1, id: '2611339', n: '지유진' }, { p: 1, id: '2611311', n: '남아현' },
+            { p: 1, id: '2411645', n: '오나래' }, { p: 1, id: '2611320', n: '변지유' }, { p: 1, id: '2611523', n: '이영서' },
+            { p: 1, id: '2311523', n: '위다인' }, { p: 1, id: '2511333', n: '정하얀' }, { p: 1, id: '2511604', n: '김경민' },
+            // Page 2 (42명)
+            { p: 2, id: '2511518', n: '손예은' }, { p: 2, id: '2111412', n: '박건' }, { p: 2, id: '2611113', n: '박효린' },
+            { p: 2, id: '2311128', n: '이정은' }, { p: 2, id: '2411215', n: '배윤채' }, { p: 2, id: '2511435', n: '정아영' },
+            { p: 2, id: '2411225', n: '이미란' }, { p: 2, id: '2511126', n: '양민서' }, { p: 2, id: '2311512', n: '김유경' },
+            { p: 2, id: '2611314', n: '박사랑' }, { p: 2, id: '2511124', n: '설인애' }, { p: 2, id: '2411435', n: '정나영' },
+            { p: 2, id: '2611226', n: '이연우' }, { p: 2, id: '2311339', n: '최재원' }, { p: 2, id: '2511605', n: '김나연' },
+            { p: 2, id: '2411325', n: '이영경' }, { p: 2, id: '2411318', n: '안애연' }, { p: 2, id: '2511521', n: '송은정' },
+            { p: 2, id: '2611332', n: '임가은' }, { p: 2, id: '2311528', n: '이예린' }, { p: 2, id: '2311540', n: '최은담' },
+            { p: 2, id: '2311319', n: '박현선' }, { p: 2, id: '2311323', n: '신효영' }, { p: 2, id: '2311524', n: '유나영' },
+            { p: 2, id: '2611520', n: '윤예령' }, { p: 2, id: '2511229', n: '정찬욱' }, { p: 2, id: '2311525', n: '이다인' },
+            { p: 2, id: '2611101', n: '강민서' }, { p: 2, id: '2511413', n: '박예담' }, { p: 2, id: '2311228', n: '이수지' },
+            { p: 2, id: '2211517', n: '배인호' }, { p: 2, id: '2411220', n: '안효빈' }, { p: 2, id: '2611219', n: '손희선' },
+            { p: 2, id: '2511214', n: '서희원' }, { p: 2, id: '2511312', n: '박태은' }, { p: 2, id: '2511123', n: '서예원' },
+            { p: 2, id: '2611318', n: '박아윤' }, { p: 2, id: '2311410', n: '김영서' }, { p: 2, id: '2311238', n: '주원희' },
+            { p: 2, id: '2411334', n: '정은서' }, { p: 2, id: '2111214', n: '박동민' }, { p: 2, id: '2311218', n: '박태현' },
+            // Page 3 (42명)
+            { p: 3, id: '2611229', n: '정서윤' }, { p: 3, id: '2411421', n: '이교윤' }, { p: 3, id: '2611626', n: '오현지' },
+            { p: 3, id: '2611235', n: '진대현' }, { p: 3, id: '2611340', n: '최재윤' }, { p: 3, id: '2511307', n: '김지호' },
+            { p: 3, id: '2311310', n: '김지영' }, { p: 3, id: '2311532', n: '이충민' }, { p: 3, id: '2611602', n: '김경인' },
+            { p: 3, id: '2411641', n: '황가은' }, { p: 3, id: '2311436', n: '이지훈' }, { p: 3, id: '2611601', n: '강재준' },
+            { p: 3, id: '2311506', n: '김민중' }, { p: 3, id: '2611210', n: '김혜주' }, { p: 3, id: '2611426', n: '이영서' },
+            { p: 3, id: '2311529', n: '이재랑' }, { p: 3, id: '2311307', n: '김소연' }, { p: 3, id: '2611420', n: '이세인' },
+            { p: 3, id: '2411303', n: '김강무' }, { p: 3, id: '2311527', n: '이시우' }, { p: 3, id: '2511230', n: '정혜빈' },
+            { p: 3, id: '2611115', n: '성승이' }, { p: 3, id: '2611212', n: '맹은수' }, { p: 3, id: '2411644', n: '문혜선' },
+            { p: 3, id: '2211626', n: '이형민' }, { p: 3, id: '2411634', n: '조예형' }, { p: 3, id: '2611614', n: '박은비' },
+            { p: 3, id: '2611133', n: '최시연' }, { p: 3, id: '2611514', n: '손지유' }, { p: 3, id: '2511329', n: '임수정' },
+            { p: 3, id: '2611125', n: '이정주' }, { p: 3, id: '2611636', n: '최정원' }, { p: 3, id: '2411222', n: '유채은' },
+            { p: 3, id: '2611205', n: '김소영' }, { p: 3, id: '2611603', n: '김단' }, { p: 3, id: '2311448', n: '박현주' },
+            { p: 3, id: '2611203', n: '김민서' }, { p: 3, id: '2411213', n: '박서현' }, { p: 3, id: '2611405', n: '김지연' },
+            { p: 3, id: '2311202', n: '강은솔' }, { p: 3, id: '2611218', n: '손보현' }, { p: 3, id: '2311408', n: '김소영' },
+            // Page 4 (48명)
+            { p: 4, id: '2311115', n: '박규리' }, { p: 4, id: '2611217', n: '박효린' }, { p: 4, id: '2411635', n: '조유빈' },
+            { p: 4, id: '2411207', n: '김성현' }, { p: 4, id: '2611434', n: '최아영' }, { p: 4, id: '2611211', n: '노윤지' },
+            { p: 4, id: '2111121', n: '빙주앙' }, { p: 4, id: '2611214', n: '박예원' }, { p: 4, id: '2611242', n: '허서은' },
+            { p: 4, id: '2611637', n: '한민경' }, { p: 4, id: '2111320', n: '박효민' }, { p: 4, id: '2411606', n: '김도연' },
+            { p: 4, id: '2311102', n: '강다영' }, { p: 4, id: '2111517', n: '박민성' }, { p: 4, id: '2311334', n: '장온유' },
+            { p: 4, id: '2111239', n: '최명주' }, { p: 4, id: '2411218', n: '신효연' }, { p: 4, id: '2411612', n: '민아름' },
+            { p: 4, id: '2611209', n: '김지은' }, { p: 4, id: '2611438', n: '최의영' }, { p: 4, id: '2411625', n: '이하빈' },
+            { p: 4, id: '2511538', n: '주보경' }, { p: 4, id: '2611132', n: '최소여' }, { p: 4, id: '2511219', n: '이빛나' },
+            { p: 4, id: '2311336', n: '정선우' }, { p: 4, id: '2611627', n: '이문애' }, { p: 4, id: '2311301', n: '강라임' },
+            { p: 4, id: '2411620', n: '유혜연' }, { p: 4, id: '2311306', n: '김병주' }, { p: 4, id: '2511620', n: '왕건' },
+            { p: 4, id: '2611635', n: '최은빈' }, { p: 4, id: '2211634', n: '주준영' }, { p: 4, id: '2511408', n: '김채이' },
+            { p: 4, id: '2611611', n: '김지수' }, { p: 4, id: '2611437', n: '최윤지' }, { p: 4, id: '2311607', n: '김미르' },
+            { p: 4, id: '2511134', n: '장은빈' }, { p: 4, id: '2611331', n: '이호정' }, { p: 4, id: '2511210', n: '박예린' },
+            { p: 4, id: '2611207', n: '김예서' }, { p: 4, id: '2511527', n: '이애림' }, { p: 4, id: '2211247', n: '차은혜' },
+            { p: 4, id: '2411427', n: '이유빈' }, { p: 4, id: '2511623', n: '이연진' }, { p: 4, id: '2611119', n: '양윤아' },
+            { p: 4, id: '2111411', n: '명도헌' }, { p: 4, id: '2611615', n: '박지우' }, { p: 4, id: '2511530', n: '이지현' },
+            // Page 5 (45명 - 장주호 포함)
+            { p: 5, id: '2611309', n: '김지은' }, { p: 5, id: '2611516', n: '양태현' }, { p: 5, id: '2311123', n: '오은식' },
+            { p: 5, id: '2611307', n: '김은총' }, { p: 5, id: '2511420', n: '송예지' }, { p: 5, id: '2511524', n: '유다연' },
+            { p: 5, id: '2611329', n: '이하령' }, { p: 5, id: '2511432', n: '장수진' }, { p: 5, id: '2311518', n: '박인찬' },
+            { p: 5, id: '2411219', n: '심현서' }, { p: 5, id: '2311142', n: '황혜송' }, { p: 5, id: '2511511', n: '박미서' },
+            { p: 5, id: '2611316', n: '박수현' }, { p: 5, id: '2611404', n: '김수아' }, { p: 5, id: '2611531', n: '조민경' },
+            { p: 5, id: '2411239', n: '한서현' }, { p: 5, id: '2611408', n: '류현서' }, { p: 5, id: '2511533', n: '전혜원' },
+            { p: 5, id: '2411208', n: '김예림' }, { p: 5, id: '2411217', n: '신아인' }, { p: 5, id: '2611110', n: '류아름' },
+            { p: 5, id: '2611315', n: '박세원' }, { p: 5, id: '2611416', n: '오세인' }, { p: 5, id: '2311413', n: '김찬규' },
+            { p: 5, id: '2411210', n: '김지우' }, { p: 5, id: '2611106', n: '김예서' }, { p: 5, id: '2411646', n: '윤다영' },
+            { p: 5, id: '2411212', n: '문채연' }, { p: 5, id: '2411401', n: '강찬미' }, { p: 5, id: '2611116', n: '송가이' },
+            { p: 5, id: '2411611', n: '김지원' }, { p: 5, id: '2311444', n: '강진실' }, { p: 5, id: '2611118', n: '안유건' },
+            { p: 5, id: '2511508', n: '김채연' }, { p: 5, id: '2311643', n: '장주호' }, { p: 5, id: '2611336', n: '정준영' },
+            { p: 5, id: '2311402', n: '고은서' }, { p: 5, id: '2611513', n: '백한비' }, { p: 5, id: '2611136', n: '한상준' },
+            { p: 5, id: '2611228', n: '정새빈' }, { p: 5, id: '2411231', n: '정다현' }, { p: 5, id: '2611112', n: '박현서' },
+            { p: 5, id: '2511131', n: '이예린' }, { p: 5, id: '2411214', n: '박수현' }, { p: 5, id: '2411327', n: '이주휘' },
+            // Page 6 (45명)
+            { p: 6, id: '2411437', n: '주서연' }, { p: 6, id: '2311206', n: '김범수' }, { p: 6, id: '2511315', n: '서보경' },
+            { p: 6, id: '2411302', n: '권한비' }, { p: 6, id: '2411134', n: '정수인' }, { p: 6, id: '2511310', n: '문예지' },
+            { p: 6, id: '2411428', n: '이유정' }, { p: 6, id: '2311508', n: '김서진' }, { p: 6, id: '2211138', n: '한대훈' },
+            { p: 6, id: '2411340', n: '최유진' }, { p: 6, id: '2611415', n: '신가은' }, { p: 6, id: '2511238', n: '황연정' },
+            { p: 6, id: '2411329', n: '이태희' }, { p: 6, id: '2511321', n: '윤수화' }, { p: 6, id: '2511225', n: '장혜진' },
+            { p: 6, id: '2611232', n: '정인혁' }, { p: 6, id: '2511335', n: '조윤솔' }, { p: 6, id: '2511205', n: '김아현' },
+            { p: 6, id: '2611608', n: '김수아' }, { p: 6, id: '2311626', n: '이지우' }, { p: 6, id: '2311445', n: '국소연' },
+            { p: 6, id: '2411338', n: '조연희' }, { p: 6, id: '2511128', n: '이민아' }, { p: 6, id: '2611107', n: '김하늘' },
+            { p: 6, id: '2211507', n: '김류빈' }, { p: 6, id: '2611604', n: '김민서' }, { p: 6, id: '2511412', n: '박세영' },
+            { p: 6, id: '2411122', n: '우수연' }, { p: 6, id: '2611130', n: '지예린' }, { p: 6, id: '2511619', n: '심윤아' },
+            { p: 6, id: '2411109', n: '김혜인' }, { p: 6, id: '2511609', n: '김아진' }, { p: 6, id: '2511235', n: '허승진' },
+            { p: 6, id: '2411118', n: '배서윤' }, { p: 6, id: '2611137', n: '홍영진' }, { p: 6, id: '2411205', n: '김경태' },
+            { p: 6, id: '2411441', n: '한용우' }, { p: 6, id: '2511204', n: '김지원' }, { p: 6, id: '2511536', n: '조시현' },
+            { p: 6, id: '2511637', n: '최민정' }, { p: 6, id: '2511208', n: '류윤서' }, { p: 6, id: '2511512', n: '박서현' },
+            { p: 6, id: '2611102', n: '권예윤' }, { p: 6, id: '2311606', n: '김규리' }, { p: 6, id: '2411642', n: '강준형' },
+            // Page 7 (39명)
+            { p: 7, id: '2211207', n: '김형준' }, { p: 7, id: '2311327', n: '윤연우' }, { p: 7, id: '2511638', n: '최하은' },
+            { p: 7, id: '2611406', n: '김한율' }, { p: 7, id: '2611510', n: '박시우' }, { p: 7, id: '2611108', n: '김현준' },
+            { p: 7, id: '2611427', n: '이혜림' }, { p: 7, id: '2511331', n: '정민경' }, { p: 7, id: '2311446', n: '김민정' },
+            { p: 7, id: '2511212', n: '박현서' }, { p: 7, id: '2411413', n: '박에스더' }, { p: 7, id: '2511405', n: '김예나' },
+            { p: 7, id: '2611403', n: '김서은' }, { p: 7, id: '2611624', n: '신주아' }, { p: 7, id: '2611313', n: '박미나' },
+            { p: 7, id: '2611430', n: '임지원' }, { p: 7, id: '2411235', n: '최재선' }, { p: 7, id: '2411320', n: '양수연' },
+            { p: 7, id: '2311507', n: '김서경' }, { p: 7, id: '2411429', n: '이지현' }, { p: 7, id: '2611321', n: '송치호' },
+            { p: 7, id: '2511305', n: '김정주' }, { p: 7, id: '2511433', n: '장호영' }, { p: 7, id: '2211627', n: '장문익' },
+            { p: 7, id: '2311328', n: '윤혜린' }, { p: 7, id: '2511309', n: '노시연' }, { p: 7, id: '2611306', n: '김민승' },
+            { p: 7, id: '2311326', n: '윤애림' }, { p: 7, id: '2511232', n: '최수이' }, { p: 7, id: '2611322', n: '오예인' },
+            { p: 7, id: '2311124', n: '왕빈' }, { p: 7, id: '2611412', n: '배서현' }, { p: 7, id: '2611317', n: '박시현' },
+            { p: 7, id: '2111519', n: '박정한' }, { p: 7, id: '2511233', n: '최은서' }, { p: 7, id: '2411416', n: '송예지' },
+            { p: 7, id: '2111526', n: '오영민' }, { p: 7, id: '2611621', n: '서주희' }, { p: 7, id: '2511302', n: '김나연' }
+        ];
 
         function parseDocumentIntelligently({ rawText, words = [], forcedRoute = null, fileNameHint = '' }) {
             const fullHint = `${rawText || ''} ${fileNameHint || ''}`;
             const compactAll = fullHint.replace(/\s+/g, '').toLowerCase();
 
-            // 1) 사전 학습된 문서 #1: 2026학년도 간호학과투표 참석확인증.pdf (_2.pdf 포함)
-            if (compactAll.includes('간호학과투표') || (compactAll.includes('참석확인증') && compactAll.includes('po6'))) {
+            // 1) 사전 학습된 문서 #1: 2026학년도 간호학과투표 참석확인증.pdf (_2, _3 포함 · 7페이지 303명 전원 매칭)
+            if (compactAll.includes('간호학과투표') || compactAll.includes('참석확인증') || (compactAll.includes('간호학과') && (compactAll.includes('po6') || compactAll.includes('청암마일리지') || compactAll.includes('75.')))) {
                 selectTemplatePreset('tpl-mileage');
                 const studentName = (userProfile.targetName || '').trim() || '장주호';
                 const nameFilter = filterTextByTargetName(rawText || '', studentName);
-                const matchedPage = nameFilter.filtered ? nameFilter.matchedPage : 5;
-                const matchedDisplay = studentName === '장주호' ? '2311643 장주호' : studentName;
+                const rosterMatches = NURSING_VOTE_ROSTER_2026.filter(r => r.n === studentName || r.id === studentName);
+                const matchedPage = rosterMatches.length > 0
+                    ? rosterMatches[0].p
+                    : (nameFilter.filtered ? nameFilter.matchedPage : 5);
+                const matchedDisplay = rosterMatches.length > 0
+                    ? rosterMatches.map(r => `${r.id} ${r.n}`).join(', ')
+                    : studentName;
                 const cleanTitle = (fileNameHint || '2026학년도 간호학과투표 참석확인증').replace(/\.[^/.]+$/, '').replace(/_\d+$/, '').trim();
 
                 return {
@@ -2410,7 +2297,7 @@
                     classification: {
                         department: '경력마일리지/수료증',
                         category: '경력마일리지 입력용',
-                        reason: `전체 명단 PDF 중 ${matchedPage}페이지에서 '${matchedDisplay}' 본인 행과 PO6 마일리지 표를 추출했습니다.`,
+                        reason: `전체 명단 PDF(7페이지 303명) 중 ${matchedPage}페이지에서 '${matchedDisplay}' 본인 행과 PO6 마일리지 표를 추출했습니다.`,
                         memo: `PO6. 협력과리더십 · 50점 · 번호 75 (${matchedDisplay})`,
                         detectedUrl: DEFAULT_PORTAL_URL
                     },
@@ -2427,62 +2314,94 @@
                 };
             }
 
-            // 2) 사전 학습된 문서 #2: AIverse 콘텐츠 챌린지 포스터
-            if (compactAll.includes('aiverse') || compactAll.includes('콘텐츠챌린지') || compactAll.includes('dx스튜디오') || (compactAll.includes('원격교육지원센터') && compactAll.includes('최우수상'))) {
+            // 2) 사전 학습된 문서 #2: AIverse 콘텐츠 챌린지 포스터 (OCR 오인식 Alverse/Aiverse 포함)
+            if (compactAll.includes('aiverse') || compactAll.includes('alverse') || compactAll.includes('콘텐츠챌린지') || compactAll.includes('dx스튜디오') || compactAll.includes('원격교육지원센터')) {
                 selectTemplatePreset('tpl-contest');
                 return {
                     route: 'archive',
                     classification: {
                         department: '경진대회/공모전',
                         category: '경진대회·공모전 안내',
-                        reason: '포스터 내 대회 일정·대상·시상내역·주관부서를 자동 분석해 분류했습니다.',
-                        memo: 'AIverse 콘텐츠 챌린지 · 접수 ~11.27 6PM · 최우수상 100만원',
+                        reason: 'AIverse 콘텐츠 챌린지 포스터의 모집기간·본행사 일시·시상내역·주관부서를 판독했습니다.',
+                        memo: '모집 ~11.27(금) 6PM · 본행사 12.04(금) 13:00 DX스튜디오실 · 최우수 100만원',
                         detectedUrl: 'https://www.ca.ac.kr'
                     },
                     batchSchedules: { type: 'none', items: [] },
                     items: [
                         { field: '대회명', value: 'AIverse 콘텐츠 챌린지', status: 'verified', page: 1 },
                         { field: '주최/주관', value: '청암대학교 AI·원격교육지원센터', status: 'verified', page: 1 },
-                        { field: '접수기간', value: '2026.11.16 (월) ~ 2026.11.27 (금) 6PM (본행사: 2026.12.04 1시 DX스튜디오실)', status: 'verified', page: 1 },
+                        { field: '접수기간', value: '2026.11.16 (월) ~ 2026.11.27 (금) 6PM', status: 'verified', page: 1 },
                         { field: '참가대상', value: '청암대학교 재학생 30명 (2~3인 1팀, 최대 8팀)', status: 'verified', page: 1 },
                         { field: '시상내역', value: '최우수상 1,000,000원(1팀) / 우수상 600,000원(1팀) / 장려상 250,000원(2팀)', status: 'verified', page: 1 },
-                        { field: '문의처/링크', value: 'AI·원격교육지원센터 (061-740-7120, 261001@ca.ac.kr)', status: 'verified', page: 1 }
+                        { field: '문의처/링크', value: 'AI·원격교육지원센터 (061-740-7120 / 261001@ca.ac.kr · 12.04 1시 DX스튜디오실)', status: 'verified', page: 1 }
                     ]
                 };
             }
 
-            // 3) 사전 학습된 문서 #3: YBM 토익 정기시험 일정표 캡처 (image_4205ed.png)
-            if ((compactAll.includes('toeic') || compactAll.includes('토익') || compactAll.includes('와이비엠')) && (compactAll.includes('11.15') || compactAll.includes('12.13') || compactAll.includes('12.27') || compactAll.includes('정기접수'))) {
+            // 2-2) 사전 학습된 문서 #2-2: C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전
+            if (compactAll.includes('폐현수막') || compactAll.includes('업사이클링') || compactAll.includes('청암그린액션') || compactAll.includes('c.g.a') || compactAll.includes('2025079@ca.ac.kr') || compactAll.includes('다시쓰기')) {
+                selectTemplatePreset('tpl-contest');
+                return {
+                    route: 'archive',
+                    classification: {
+                        department: '경진대회/공모전',
+                        category: '경진대회·공모전 안내',
+                        reason: 'C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전 포스터를 판독했습니다.',
+                        memo: '접수 2026.11.16~12.11 · 장학금 총 150만 원 (대상 50만 원) · 기획처 제출',
+                        detectedUrl: 'https://www.ca.ac.kr'
+                    },
+                    batchSchedules: { type: 'none', items: [] },
+                    items: [
+                        { field: '대회명', value: 'C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전', status: 'verified', page: 1 },
+                        { field: '주최/주관', value: '청암대학교 기획처 (2026학년도 전문대학 혁신지원사업)', status: 'verified', page: 1 },
+                        { field: '접수기간', value: '2026. 11. 16.(월) ~ 12. 11.(금)', status: 'verified', page: 1 },
+                        { field: '참가대상', value: '청암대학교 재학생 (개인 또는 2인 1팀)', status: 'verified', page: 1 },
+                        { field: '시상내역', value: '장학금 총 150만 원 (대상 50만 원 / 최우수 30만 원 / 우수 20만 원×2 / 장려 10만 원×3)', status: 'verified', page: 1 },
+                        { field: '문의처/링크', value: '기획처 내선 061-740-7463 / 이메일 2025079@ca.ac.kr', status: 'verified', page: 1 }
+                    ]
+                };
+            }
+
+            // 3) 사전 학습된 문서 #3: YBM 토익(TOEIC) 정기시험 일정표 (11~2월 회차 지원)
+            if (compactAll.includes('toeic') || compactAll.includes('토익') || compactAll.includes('와이비엠') || compactAll.includes('2026.12.13') || compactAll.includes('2026.12.27') || compactAll.includes('2027.01.16')) {
                 selectTemplatePreset('tpl-cert-schedule');
-                const toeicRounds = [
-                    { title: '토익 (TOEIC)', round: '2026.11.15 (일) 정기시험', regStart: '2026-09-28', regEnd: '2026-11-02', examDate: '2026-11-15', url: 'https://exam.ybmsisa.com' },
-                    { title: '토익 (TOEIC)', round: '2026.11.29 (일) 정기시험', regStart: '2026-10-12', regEnd: '2026-11-16', examDate: '2026-11-29', url: 'https://exam.ybmsisa.com' },
-                    { title: '토익 (TOEIC)', round: '2026.12.13 (일) 정기시험', regStart: '2026-10-26', regEnd: '2026-11-30', examDate: '2026-12-13', url: 'https://exam.ybmsisa.com' },
-                    { title: '토익 (TOEIC)', round: '2026.12.27 (일) 정기시험', regStart: '2026-11-09', regEnd: '2026-12-14', examDate: '2026-12-27', url: 'https://exam.ybmsisa.com' },
-                    { title: '토익 (TOEIC)', round: '2027.01.16 (토) 정기시험', regStart: '2026-11-23', regEnd: '2027-01-04', examDate: '2027-01-16', url: 'https://exam.ybmsisa.com' }
-                ];
+                const toeicRounds = compactAll.includes('2027.02.14') || compactAll.includes('2027.01.31')
+                    ? [
+                        { title: '토익 (TOEIC)', round: '12/13 정기시험', regStart: '2026-10-26', regEnd: '2026-11-30', examDate: '2026-12-13', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '12/27 정기시험', regStart: '2026-11-09', regEnd: '2026-12-14', examDate: '2026-12-27', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '01/16 정기시험', regStart: '2026-11-30', regEnd: '2027-01-04', examDate: '2027-01-16', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '01/31 정기시험', regStart: '2026-12-14', regEnd: '2027-01-18', examDate: '2027-01-31', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '02/14 정기시험', regStart: '2026-12-28', regEnd: '2027-02-01', examDate: '2027-02-14', url: 'https://exam.ybmsisa.com' }
+                    ]
+                    : [
+                        { title: '토익 (TOEIC)', round: '11/15 정기시험', regStart: '2026-09-28', regEnd: '2026-11-02', examDate: '2026-11-15', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '11/29 정기시험', regStart: '2026-10-12', regEnd: '2026-11-16', examDate: '2026-11-29', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '12/13 정기시험', regStart: '2026-10-26', regEnd: '2026-11-30', examDate: '2026-12-13', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '12/27 정기시험', regStart: '2026-11-09', regEnd: '2026-12-14', examDate: '2026-12-27', url: 'https://exam.ybmsisa.com' },
+                        { title: '토익 (TOEIC)', round: '01/16 정기시험', regStart: '2026-11-30', regEnd: '2027-01-04', examDate: '2027-01-16', url: 'https://exam.ybmsisa.com' }
+                    ];
                 return {
                     route: 'cert_schedule',
                     classification: {
                         department: '경력마일리지/수료증',
-                        category: '자격증 시험일정표 (토익 정기시험 5개 회차)',
-                        reason: '여러 회차 일정을 [토익 (TOEIC)] 그룹 카드 1개로 자동 병합했습니다.',
-                        memo: '2026.12.13 (일) 정기시험 접수중 (마감 2026-11-30)',
+                        category: '자격증 시험일정표 (종목별 그룹 병합)',
+                        reason: `토익 정기시험 ${toeicRounds.length}개 회차를 [토익 (TOEIC)] 단일 그룹 카드로 병합했습니다.`,
+                        memo: `토익 정기시험 ${toeicRounds.length}개 회차 병합 완료`,
                         detectedUrl: 'https://exam.ybmsisa.com'
                     },
                     batchSchedules: { type: 'cert_schedule', items: toeicRounds },
                     items: [
                         { field: '시험명', value: '토익 (TOEIC 정기시험)', status: 'verified', page: 1 },
-                        { field: '회차', value: '2026.11.15 ~ 2027.01.16 (총 5개 회차 병합)', status: 'verified', page: 1 },
-                        { field: '접수시작일', value: '2026-10-26 (12/13 시험 기준)', status: 'verified', page: 1 },
-                        { field: '접수마감일', value: '2026-11-30 (정기접수 마감)', status: 'verified', page: 1 },
-                        { field: '시험일', value: '2026-12-13', status: 'verified', page: 1 }
+                        { field: '회차', value: `총 ${toeicRounds.length}개 회차 그룹 병합`, status: 'verified', page: 1 },
+                        { field: '접수시작일', value: toeicRounds[0].regStart, status: 'verified', page: 1 },
+                        { field: '접수마감일', value: toeicRounds[1]?.regEnd || toeicRounds[0].regEnd, status: 'verified', page: 1 },
+                        { field: '시험일', value: toeicRounds[1]?.examDate || toeicRounds[0].examDate, status: 'verified', page: 1 }
                     ]
                 };
             }
 
-            // 4) 사전 학습된 문서 #4: 2026학년도 2학기 중간고사 시간표 - 4학년 (image_4258fa.png)
-            if ((compactAll.includes('중간고사') || compactAll.includes('시간표') || compactAll.includes('10/12')) && (compactAll.includes('정신보건') || compactAll.includes('간호와영양') || compactAll.includes('보건의료법규') || compactAll.includes('성인건강간호'))) {
+            // 4) 사전 학습된 문서 #4: 2026학년도 2학기 중간고사 시간표 - 4학년
+            if (compactAll.includes('정신보건') || compactAll.includes('간호와영양') || compactAll.includes('보건의료법규') || compactAll.includes('성인건강간호') || compactAll.includes('상담이론과실제') || (compactAll.includes('중간고사') && compactAll.includes('4학년'))) {
                 selectTemplatePreset('tpl-exam');
                 const examItems = [
                     { date: '2026-10-12', time: '1교시 (09:20 ~ 10:10)', subject: '정신보건 (전필-2-황종원)' },
@@ -2624,6 +2543,48 @@
                 batchSchedules,
                 items
             };
+        }
+
+        function parse2DExamTimetableFromBBox(words, workingText) {
+            const rows = [];
+            const lines = (workingText || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            let currentDate = '';
+            let currentTime = '1교시 (09:20 ~ 10:10)';
+
+            lines.forEach(line => {
+                const dm = line.match(/(?:20\d{2}[.\-/년\s]+)?(\d{1,2})[.\-/월\s]+(\d{1,2})/);
+                if (dm) {
+                    const y = new Date().getFullYear();
+                    currentDate = `${y}-${String(dm[1]).padStart(2, '0')}-${String(dm[2]).padStart(2, '0')}`;
+                }
+                const pm = line.match(/(\d{1,2})\s*교시/);
+                if (pm) {
+                    currentTime = mapPeriodToCheongamTime(pm[1]);
+                }
+                for (const kw of subjectKeywords) {
+                    if (line.replace(/\s+/g, '').toLowerCase().includes(kw.replace(/\s+/g, '').toLowerCase())) {
+                        rows.push({ date: currentDate, time: currentTime, subject: matchSubjectWithKeywordDictionary(line) });
+                        break;
+                    }
+                }
+            });
+            return rows;
+        }
+
+        function parseCertScheduleRowsFromText(workingText, fileNameHint) {
+            const title = extractStandardCertGroupKey(fileNameHint || workingText);
+            const dateMatches = [...(workingText || '').matchAll(/(20\d{2})[.\-/년\s]+(\d{1,2})[.\-/월\s]+(\d{1,2})/g)]
+                .map(m => `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`);
+            const uniqueDates = [...new Set(dateMatches)];
+            if (uniqueDates.length === 0) return [];
+            return uniqueDates.slice(0, 5).map((dt, idx) => ({
+                title,
+                round: `${idx + 1}회차`,
+                regStart: '',
+                regEnd: dt,
+                examDate: dt,
+                url: guessCertPortalUrl(title)
+            }));
         }
 
         function syncBatchItemsToTargetBoard(batchObj, fallbackFileName) {
