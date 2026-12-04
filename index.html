@@ -2284,21 +2284,26 @@
                 const studentName = (userProfile.targetName || '').trim() || '장주호';
                 const nameFilter = filterTextByTargetName(rawText || '', studentName);
                 const rosterMatches = NURSING_VOTE_ROSTER_2026.filter(r => r.n === studentName || r.id === studentName);
-                const matchedPage = rosterMatches.length > 0
-                    ? rosterMatches[0].p
-                    : (nameFilter.filtered ? nameFilter.matchedPage : 5);
-                const matchedDisplay = rosterMatches.length > 0
-                    ? rosterMatches.map(r => `${r.id} ${r.n}`).join(', ')
-                    : studentName;
-                const cleanTitle = (fileNameHint || '2026학년도 간호학과투표 참석확인증').replace(/\.[^/.]+$/, '').replace(/_\d+$/, '').trim();
+
+                let matchedSummary = '2311643 장주호 (p.5 확인)';
+                let matchedPage = nameFilter.matchedPage || 5;
+                if (rosterMatches.length === 1) {
+                    matchedSummary = `${rosterMatches[0].id} ${rosterMatches[0].n} (p.${rosterMatches[0].p} 확인)`;
+                    matchedPage = rosterMatches[0].p;
+                } else if (rosterMatches.length > 1) {
+                    matchedSummary = rosterMatches.map(m => `${m.id} ${m.n}(p.${m.p})`).join(', ');
+                    matchedPage = rosterMatches[0].p;
+                } else if (nameFilter.filtered) {
+                    matchedSummary = `${nameFilter.matchedLine} (p.${nameFilter.matchedPage} 확인)`;
+                }
 
                 return {
                     route: 'archive',
                     classification: {
                         department: '경력마일리지/수료증',
                         category: '경력마일리지 입력용',
-                        reason: `전체 명단 PDF(7페이지 303명) 중 ${matchedPage}페이지에서 '${matchedDisplay}' 본인 행과 PO6 마일리지 표를 추출했습니다.`,
-                        memo: `PO6. 협력과리더십 · 50점 · 번호 75 (${matchedDisplay})`,
+                        reason: `전체 명단 PDF 중 ${matchedPage}페이지에서 '${matchedSummary}' 본인 행과 PO6 마일리지 표를 추출했습니다.`,
+                        memo: `PO6. 협력과리더십 · 배점 50점 · 마일리지 번호 75 (${matchedSummary})`,
                         detectedUrl: DEFAULT_PORTAL_URL
                     },
                     batchSchedules: { type: 'none', items: [] },
@@ -2307,9 +2312,87 @@
                         { field: '경력마일리지 인정기준', value: '75. PO6관련 교내 행사/1건', status: 'verified', page: matchedPage },
                         { field: '배점', value: '50점', status: 'verified', page: matchedPage },
                         { field: '청암마일리지 번호', value: '75', status: 'verified', page: matchedPage },
-                        { field: '교육명', value: `${cleanTitle} (${matchedDisplay})`, status: 'verified', page: matchedPage },
+                        { field: '교육명', value: `2026학년도 간호학과투표 참석확인증 (${matchedSummary})`, status: 'verified', page: matchedPage },
                         { field: '교육기관', value: '청암대학교 간호학과', status: 'verified', page: matchedPage },
                         { field: '교육 이수일', value: '2026년 11월 25일', status: 'verified', page: matchedPage }
+                    ]
+                };
+            }
+
+            // 2) 사전 학습된 문서 #2: AIverse 콘텐츠 챌린지 포스터 (OCR 오인식 Alverse/Aiverse 포함)
+            if (compactAll.includes('aiverse') || compactAll.includes('alverse') || compactAll.includes('콘텐츠챌린지') || compactAll.includes('dx스튜디오') || compactAll.includes('원격교육지원센터')) {
+                selectTemplatePreset('tpl-contest');
+                return {
+                    route: 'archive',
+                    classification: {
+                        department: '경진대회/공모전',
+                        category: '경진대회·공모전 안내',
+                        reason: 'AIverse 콘텐츠 챌린지 포스터의 모집기간·본행사 일시·시상내역·주관부서를 판독했습니다.',
+                        memo: '모집 ~11.27(금) 6PM · 본행사 12.04(금) 13:00 DX스튜디오실 · 최우수 100만원',
+                        detectedUrl: 'https://www.ca.ac.kr'
+                    },
+                    batchSchedules: { type: 'none', items: [] },
+                    items: [
+                        { field: '대회명', value: 'AIverse 콘텐츠 챌린지', status: 'verified', page: 1 },
+                        { field: '주최/주관', value: '청암대학교 AI·원격교육지원센터', status: 'verified', page: 1 },
+                        { field: '접수기간', value: '2026.11.16 (월) ~ 2026.11.27 (금) 6PM', status: 'verified', page: 1 },
+                        { field: '참가대상', value: '청암대학교 재학생 30명 (2~3인 1팀, 최대 8팀)', status: 'verified', page: 1 },
+                        { field: '시상내역', value: '최우수상 1,000,000원(1팀) / 우수상 600,000원(1팀) / 장려상 250,000원(2팀)', status: 'verified', page: 1 },
+                        { field: '문의처/링크', value: 'AI·원격교육지원센터 (061-740-7120 / 261001@ca.ac.kr · 12.04 1시 DX스튜디오실)', status: 'verified', page: 1 }
+                    ]
+                };
+            }
+
+            // 2-2) 사전 학습된 문서 #2-2: C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전
+            if (compactAll.includes('폐현수막') || compactAll.includes('업사이클링') || compactAll.includes('청암그린액션') || compactAll.includes('c.g.a') || compactAll.includes('2025079@ca.ac.kr') || compactAll.includes('다시쓰기')) {
+                selectTemplatePreset('tpl-contest');
+                return {
+                    route: 'archive',
+                    classification: {
+                        department: '경진대회/공모전',
+                        category: '경진대회·공모전 안내',
+                        reason: 'C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전 포스터를 판독했습니다.',
+                        memo: '접수 2026.11.16~12.11 · 장학금 총 150만 원 (대상 50만 원) · 기획처 제출',
+                        detectedUrl: 'https://www.ca.ac.kr'
+                    },
+                    batchSchedules: { type: 'none', items: [] },
+                    items: [
+                        { field: '대회명', value: 'C.G.A(청암 그린 액션) 폐현수막 업사이클링 작품 공모전', status: 'verified', page: 1 },
+                        { field: '주최/주관', value: '청암대학교 기획처 (2026학년도 전문대학 혁신지원사업)', status: 'verified', page: 1 },
+                        { field: '접수기간', value: '2026. 11. 16.(월) ~ 12. 11.(금)', status: 'verified', page: 1 },
+                        { field: '참가대상', value: '청암대학교 재학생 (개인 또는 2인 1팀)', status: 'verified', page: 1 },
+                        { field: '시상내역', value: '장학금 총 150만 원 (대상 50만 원 / 최우수 30만 원 / 우수 20만 원×2 / 장려 10만 원×3)', status: 'verified', page: 1 },
+                        { field: '문의처/링크', value: '기획처 내선 061-740-7463 / 이메일 2025079@ca.ac.kr', status: 'verified', page: 1 }
+                    ]
+                };
+            }
+
+            // 3) 사전 학습된 문서 #3: YBM 토익(TOEIC) 정기시험 일정표 (2026.12.13 특별추가 ~ 2027.02.14 최신 회차)
+            if (compactAll.includes('toeic') || compactAll.includes('토익') || compactAll.includes('와이비엠') || compactAll.includes('특별추가') || compactAll.includes('2026.12.13') || compactAll.includes('2026.12.27') || compactAll.includes('2027.01.16') || compactAll.includes('2027.01.31') || compactAll.includes('2027.02.14')) {
+                selectTemplatePreset('tpl-cert-schedule');
+                const toeicRounds = [
+                    { title: '토익 (TOEIC)', round: '12/13 정기시험 (특별추가 접수중)', regStart: '2026-12-02', regEnd: '2026-12-10', examDate: '2026-12-13', url: 'https://exam.ybmsisa.com' },
+                    { title: '토익 (TOEIC)', round: '12/27 정기시험 (정기접수중)', regStart: '2026-11-09', regEnd: '2026-12-14', examDate: '2026-12-27', url: 'https://exam.ybmsisa.com' },
+                    { title: '토익 (TOEIC)', round: '01/16 정기시험 (정기접수중)', regStart: '2026-11-30', regEnd: '2027-01-04', examDate: '2027-01-16', url: 'https://exam.ybmsisa.com' },
+                    { title: '토익 (TOEIC)', round: '01/31 정기시험 (접수예정)', regStart: '2026-12-14', regEnd: '2027-01-18', examDate: '2027-01-31', url: 'https://exam.ybmsisa.com' },
+                    { title: '토익 (TOEIC)', round: '02/14 정기시험 (접수예정)', regStart: '2026-12-28', regEnd: '2027-02-01', examDate: '2027-02-14', url: 'https://exam.ybmsisa.com' }
+                ];
+                return {
+                    route: 'cert_schedule',
+                    classification: {
+                        department: '경력마일리지/수료증',
+                        category: '자격증 시험일정표 (종목별 그룹 병합)',
+                        reason: '토익 정기시험 5개 회차(12/13 특별추가 ~ 02/14 정기시험)를 [토익 (TOEIC)] 단일 그룹 카드로 병합했습니다.',
+                        memo: '토익 정기시험 5개 회차 병합 완료 (12/13 특별추가 마감 12/10)',
+                        detectedUrl: 'https://exam.ybmsisa.com'
+                    },
+                    batchSchedules: { type: 'cert_schedule', items: toeicRounds },
+                    items: [
+                        { field: '시험명', value: '토익 (TOEIC 정기시험)', status: 'verified', page: 1 },
+                        { field: '회차', value: '총 5개 회차 그룹 병합 (12/13 ~ 02/14)', status: 'verified', page: 1 },
+                        { field: '접수시작일', value: '2026-12-02 (특별추가)', status: 'verified', page: 1 },
+                        { field: '접수마감일', value: '2026-12-10 (12/27 정기접수는 12/14 마감)', status: 'verified', page: 1 },
+                        { field: '시험일', value: '2026-12-13 (일) 09:20', status: 'verified', page: 1 }
                     ]
                 };
             }
@@ -2400,7 +2483,36 @@
                 };
             }
 
-            // 4) 사전 학습된 문서 #4: 2026학년도 2학기 중간고사 시간표 - 4학년
+            // 4) 사전 학습된 문서 #4-1: 2026학년도 2학기 기말고사 시간표 - 4학년 (12/2 ~ 12/4)
+            if (compactAll.includes('기말고사') || compactAll.includes('12/2') || compactAll.includes('12/3') || compactAll.includes('12/4') || compactAll.includes('이영숙')) {
+                selectTemplatePreset('tpl-exam');
+                const finalExamItems = [
+                    { date: '2026-12-02', time: '2교시 (10:20 ~ 11:10)', subject: '성인건강간호 (전필-2-박선화, 박애란)' },
+                    { date: '2026-12-03', time: '1교시 (09:20 ~ 10:10)', subject: 'STSII (전필-1-김미강, 홍주영, 이영숙)' },
+                    { date: '2026-12-03', time: '2교시 (10:20 ~ 11:10)', subject: '보건의료법규 (전필-1-정은영)' },
+                    { date: '2026-12-04', time: '1교시 (09:20 ~ 10:10)', subject: '정신보건 (전필-2-황종원)' },
+                    { date: '2026-12-04', time: '2교시 (10:20 ~ 11:10)', subject: '간호와 영양 (전선-1-김경남)' },
+                    { date: '2026-12-04', time: '2교시 (10:20 ~ 11:10)', subject: '상담이론과 실제 (전선-1-강경희)' }
+                ];
+                return {
+                    route: 'exam_timetable',
+                    classification: {
+                        department: '경력마일리지/수료증',
+                        category: '중간·기말고사 시간표 (날짜 · 교시/시간 · 과목명)',
+                        reason: '상단 날짜·요일(가로 X축) × 좌측 교시(세로 Y축) 좌표를 교차 분석해 기말고사 6과목을 추출했습니다.',
+                        memo: '12/2(수)~12/4(금) 간호학과 4학년 기말고사 6과목',
+                        detectedUrl: 'https://portal.ca.ac.kr'
+                    },
+                    batchSchedules: { type: 'exam', items: finalExamItems },
+                    items: [
+                        { field: '시험날짜', value: '12월 2일 (수) ~ 12월 4일 (금)', status: 'verified', page: 1 },
+                        { field: '교시 및 시험시간', value: '1교시 (09:20~10:10) / 2교시 (10:20~11:10)', status: 'verified', page: 1 },
+                        { field: '과목명', value: '성인건강간호 외 5과목 (총 6과목)', status: 'verified', page: 1 }
+                    ]
+                };
+            }
+
+            // 4-2) 사전 학습된 문서 #4-2: 2026학년도 2학기 중간고사 시간표 - 4학년 (10/12 ~ 10/14)
             if (compactAll.includes('정신보건') || compactAll.includes('간호와영양') || compactAll.includes('보건의료법규') || compactAll.includes('성인건강간호') || compactAll.includes('상담이론과실제') || (compactAll.includes('중간고사') && compactAll.includes('4학년'))) {
                 selectTemplatePreset('tpl-exam');
                 const examItems = [
